@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { Navigate, NavLink, Route, Routes, useNavigate } from 'react-router';
 import { BookOpen, FlaskConical, LineChart, ListOrdered, Terminal, X } from 'lucide-react';
 import { api, getWebSocketUrl } from './api';
+import { ActiveSessionBanner } from './components/ActiveSessionBanner';
 import { BacktestPanel, type BacktestRunParams } from './components/BacktestPanel';
 import { CandlestickChart } from './components/CandlestickChart';
 import { ConfigPanel } from './components/ConfigPanel';
@@ -255,6 +256,7 @@ export default function App() {
           path="/"
           element={
             <>
+              <ActiveSessionBanner state={state} />
               <MetricsBar
                 state={state}
                 busy={busy}

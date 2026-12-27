@@ -1035,3 +1035,79 @@ dialog.exchange-dialog {
   border-color: rgba(6, 182, 212, 0.45);
   background: rgba(6, 182, 212, 0.1);
 }
+
+/* Active session summary banner */
+.session-banner {
+  padding: 11px 15px;
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+}
+
+.session-banner.running {
+  border-color: rgba(16, 185, 129, 0.4);
+  background: linear-gradient(90deg, rgba(16, 185, 129, 0.07), var(--bg-panel) 55%);
+}
+
+.session-banner.paused {
+  border-color: rgba(245, 158, 11, 0.4);
+  background: linear-gradient(90deg, rgba(245, 158, 11, 0.07), var(--bg-panel) 55%);
+}
+
+.session-banner-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.session-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.session-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 9px;
+  border-radius: 6px;
+  font-size: 0.74rem;
+  background: var(--bg-input);
+  border: 1px solid var(--border-subtle);
+  color: var(--text-primary);
+}
+
+.session-chip.accent {
+  border-color: rgba(6, 182, 212, 0.4);
+  background: rgba(6, 182, 212, 0.12);
+  color: #67e8f9;
+  font-weight: 700;
+}
+
+.session-chip.oco {
+  border-color: rgba(16, 185, 129, 0.4);
+  background: var(--bull-bg);
+  color: #34d399;
+}
+
+.session-chip.muted {
+  color: var(--text-secondary);
+}
+
+.session-pos-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding-top: 7px;
+  border-top: 1px solid var(--border-subtle);
+  font-size: 0.78rem;
+  color: var(--text-secondary);
+}
+
+.session-pos-row strong {
+  color: var(--text-primary);
+}
