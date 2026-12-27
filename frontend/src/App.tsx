@@ -68,7 +68,7 @@ export default function App() {
       setTrades(initialTrades);
       setLogs(initialLogs);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'No se pudo conectar con el backend (puerto 8000)');
+      setError(err instanceof Error ? err.message : 'No se pudo conectar con el backend (puerto 8420)');
     }
   }, []);
 
@@ -197,7 +197,7 @@ export default function App() {
         <div className="panel" style={{ padding: 28, maxWidth: 420, textAlign: 'center' }}>
           <h1 style={{ margin: '0 0 8px', fontSize: '1.15rem' }}>Conectando con CryptoBot Backend...</h1>
           <p style={{ margin: 0, color: 'var(--text-secondary)', fontSize: '0.88rem' }}>
-            {error ?? 'Asegurate de tener corriendo uvicorn en http://127.0.0.1:8000'}
+            {error ?? 'Asegurate de tener corriendo uvicorn en http://127.0.0.1:8420'}
           </p>
         </div>
       </main>

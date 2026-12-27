@@ -14,7 +14,7 @@ Bot de trading cripto pensado para sesiones locales de **1 a 4 horas**, separado
 ```powershell
 cd backend
 .\.venv\Scripts\Activate.ps1
-uvicorn app.main:app --reload --port 8000
+uvicorn app.main:app --reload --port 8420
 ```
 
 > Al iniciar, crea automáticamente `backend/trading.db` y arranca en modo **PAPER** (simulado con precios reales de Binance sin necesidad de API Keys).
@@ -26,7 +26,7 @@ cd frontend
 pnpm dev
 ```
 
-Abrí `http://localhost:5173` en tu navegador.
+Abrí `http://localhost:5420` en tu navegador.
 
 ## Modo Testnet o Live (Opcional)
 
