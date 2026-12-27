@@ -38,11 +38,13 @@ def _migrate_sqlite_columns() -> None:
             ("atr_tp_mult", "FLOAT NOT NULL DEFAULT 3.0"),
             ("use_ema200_filter", "BOOLEAN NOT NULL DEFAULT 0"),
             ("cooldown_candles", "INTEGER NOT NULL DEFAULT 0"),
+            ("use_exchange_oco", "BOOLEAN NOT NULL DEFAULT 1"),
         ],
         "trades": [
             ("leverage", "INTEGER NOT NULL DEFAULT 1"),
             ("margin_usdt", "FLOAT NOT NULL DEFAULT 0.0"),
             ("liquidation_price", "FLOAT"),
+            ("exchange_oco_id", "INTEGER"),
         ],
     }
 

@@ -314,6 +314,44 @@ class TradingEngine:
             ):
                 await self._sync_exchange_balance(cfg.symbol, cfg.mode)
 
+            # Monitor server-side OCO order status when open in Demo/Live
+            if (
+                open_pos
+                and cfg.mode in ("testnet", "live")
+                and open_pos.exchange_oco_id
+                and self._tick_counter % 2 == 0
+            ):
+                oco_status = await self.market.get_binance_spot_oco_status(
+                    open_pos.exchange_oco_id,
+                    use_testnet=(cfg.mode == "testnet"),
+                )
+                if oco_status and oco_status.get("done"):
+                    if oco_status.get("filled"):
+                        leg_type = str(oco_status.get("leg_type", ""))
+                        is_sl = "STOP_LOSS" in leg_type
+                        fill_px = float(oco_status.get("fill_price") or self.last_price or open_pos.entry_price)
+                        oid = oco_status.get("order_id")
+                        reason = (
+                            f"Stop Loss ejecutado en Binance (OCO #{oid})"
+                            if is_sl
+                            else f"Take Profit ejecutado en Binance (OCO #{oid})"
+                        )
+                        open_pos.exchange_oco_id = None
+                        await self._finalize_closed_position(db, cfg, open_pos, fill_px, reason, liquidated=False)
+                        if is_sl and cfg.cooldown_candles > 0 and candles:
+                            step = TIMEFRAME_SECONDS.get(cfg.timeframe, 300)
+                            self._cooldown_until_candle_time = candles[-1].time + cfg.cooldown_candles * step
+                        await self._sync_exchange_balance(cfg.symbol, cfg.mode)
+                        open_pos = None
+                    else:
+                        open_pos.exchange_oco_id = None
+                        db.commit()
+                        self._add_log(
+                            db,
+                            "WARN",
+                            "Orden OCO cancelada externamente en Binance; continúa la vigilancia local de SL/TP.",
+                        )
+
             # Record equity snapshot periodically while running (paper mode)
             if self.status == "RUNNING" and cfg.mode == "paper" and self._tick_counter % 4 == 0:
                 metrics = self._compute_metrics(db, cfg, open_pos)
@@ -513,8 +551,34 @@ class TradingEngine:
 
         sl, tp, liq = self.risk.calculate_levels(fill_price, cfg, side=side, atr=self.indicators.atr_last)
 
+        exchange_oco_id: int | None = None
         if cfg.mode in ("testnet", "live"):
             await self._sync_exchange_balance(cfg.symbol, cfg.mode)
+            if cfg.use_exchange_oco and sl is not None and tp is not None and sl < fill_price < tp:
+                oco_qty = min(qty, self.exchange_base_free) if (self.exchange_base_free and self.exchange_base_free > 0) else qty
+                try:
+                    oco = await self.market.place_binance_spot_oco_sell(
+                        symbol=cfg.symbol,
+                        quantity=oco_qty,
+                        take_profit=tp,
+                        stop_loss=sl,
+                        use_testnet=(cfg.mode == "testnet"),
+                    )
+                    raw_oco_id = oco.get("orderListId")
+                    if raw_oco_id is not None:
+                        exchange_oco_id = int(raw_oco_id)
+                        self._add_log(
+                            db,
+                            "TRADE",
+                            f"🛡 OCO colocada en Binance #{exchange_oco_id} | SL: ${sl:,.4f} | TP: ${tp:,.4f}",
+                        )
+                    await self._sync_exchange_balance(cfg.symbol, cfg.mode)
+                except Exception as exc:
+                    self._add_log(
+                        db,
+                        "WARN",
+                        f"No se pudo colocar OCO en Binance (se mantiene vigilancia local SL/TP): {exc}",
+                    )
 
         trade = Trade(
             symbol=cfg.symbol,
@@ -529,6 +593,7 @@ class TradingEngine:
             stop_loss=sl,
             take_profit=tp,
             liquidation_price=liq,
+            exchange_oco_id=exchange_oco_id,
             fees_usdt=round(entry_fee, 4),
             reason=reason[:120],
         )
@@ -544,6 +609,55 @@ class TradingEngine:
         )
         return trade
 
+    async def _finalize_closed_position(
+        self,
+        db: Session,
+        cfg: BotConfig,
+        pos: Trade,
+        fill_price: float,
+        reason: str,
+        liquidated: bool = False,
+        binance_order_id: int | str | None = None,
+    ) -> Trade:
+        fee_rate = cfg.fee_pct / 100.0
+        margin = pos.margin_usdt if pos.margin_usdt > 0 else (pos.quantity * pos.entry_price)
+        if liquidated:
+            exit_fee = 0.0
+            total_fees = pos.fees_usdt
+            pnl_usdt = -margin
+            pnl_pct = -100.0
+            returned_cash = 0.0
+        else:
+            direction = -1.0 if is_short_side(pos.side) else 1.0
+            gross_pnl = (fill_price - pos.entry_price) * pos.quantity * direction
+            exit_fee = (pos.quantity * fill_price) * fee_rate
+            total_fees = pos.fees_usdt + exit_fee
+            pnl_usdt = max(-margin, gross_pnl - total_fees)
+            pnl_pct = (pnl_usdt / margin * 100.0) if margin > 0 else 0.0
+            returned_cash = max(0.0, margin + pnl_usdt)
+
+        if cfg.mode == "paper":
+            cfg.paper_cash += returned_cash
+        pos.status = "CLOSED"
+        pos.exit_price = round(fill_price, 6)
+        pos.fees_usdt = round(total_fees, 4)
+        pos.pnl_usdt = round(pnl_usdt, 2)
+        pos.pnl_pct = round(pnl_pct, 2)
+        pos.reason = reason[:120]
+        pos.closed_at = utcnow()
+        pos.exchange_oco_id = None
+
+        db.commit()
+        db.refresh(pos)
+        sign = "+" if pnl_usdt >= 0 else ""
+        ord_txt = f" | Binance #{binance_order_id}" if binance_order_id else ""
+        self._add_log(
+            db,
+            "WARN" if liquidated else "TRADE",
+            f"CERRAR {pos.side} {pos.leverage}x {pos.symbol} @ ${fill_price:,.4f} | PnL: {sign}${pnl_usdt:.2f} (ROE {sign}{pnl_pct:.2f}%) | {reason}{ord_txt}",
+        )
+        return pos
+
     async def _close_position_internal(
         self,
         db: Session,
@@ -553,12 +667,20 @@ class TradingEngine:
         reason: str,
         liquidated: bool = False,
     ) -> Trade:
-        fee_rate = cfg.fee_pct / 100.0
         fill_price = price
-        margin = pos.margin_usdt if pos.margin_usdt > 0 else (pos.quantity * pos.entry_price)
         binance_order_id: int | str | None = None
 
         if cfg.mode in ("testnet", "live") and not liquidated:
+            if pos.exchange_oco_id:
+                await self.market.cancel_binance_spot_oco(
+                    pos.symbol,
+                    pos.exchange_oco_id,
+                    use_testnet=(cfg.mode == "testnet"),
+                )
+                pos.exchange_oco_id = None
+                db.commit()
+                await asyncio.sleep(0.2)
+
             bal = await self.market.fetch_binance_spot_balances(
                 pos.symbol,
                 use_testnet=(cfg.mode == "testnet"),
@@ -595,43 +717,18 @@ class TradingEngine:
                     self._add_log(db, "ERROR", f"Error cerrando orden en Binance: {exc}")
                     raise
 
-        if liquidated:
-            exit_fee = 0.0
-            total_fees = pos.fees_usdt
-            pnl_usdt = -margin
-            pnl_pct = -100.0
-            returned_cash = 0.0
-        else:
-            direction = -1.0 if is_short_side(pos.side) else 1.0
-            gross_pnl = (fill_price - pos.entry_price) * pos.quantity * direction
-            exit_fee = (pos.quantity * fill_price) * fee_rate
-            total_fees = pos.fees_usdt + exit_fee
-            pnl_usdt = max(-margin, gross_pnl - total_fees)
-            pnl_pct = (pnl_usdt / margin * 100.0) if margin > 0 else 0.0
-            returned_cash = max(0.0, margin + pnl_usdt)
-
-        if cfg.mode == "paper":
-            cfg.paper_cash += returned_cash
-        pos.status = "CLOSED"
-        pos.exit_price = round(fill_price, 6)
-        pos.fees_usdt = round(total_fees, 4)
-        pos.pnl_usdt = round(pnl_usdt, 2)
-        pos.pnl_pct = round(pnl_pct, 2)
-        pos.reason = reason[:120]
-        pos.closed_at = utcnow()
-
-        db.commit()
-        db.refresh(pos)
+        closed = await self._finalize_closed_position(
+            db,
+            cfg,
+            pos,
+            fill_price,
+            reason,
+            liquidated=liquidated,
+            binance_order_id=binance_order_id,
+        )
         if cfg.mode in ("testnet", "live"):
             await self._sync_exchange_balance(pos.symbol, cfg.mode)
-        sign = "+" if pnl_usdt >= 0 else ""
-        ord_txt = f" | Binance #{binance_order_id}" if binance_order_id else ""
-        self._add_log(
-            db,
-            "WARN" if liquidated else "TRADE",
-            f"CERRAR {pos.side} {pos.leverage}x {pos.symbol} @ ${fill_price:,.4f} | PnL: {sign}${pnl_usdt:.2f} (ROE {sign}{pnl_pct:.2f}%) | {reason}{ord_txt}",
-        )
-        return pos
+        return closed
 
     async def start_bot(self) -> BotStateSchema:
         async with self._lock:

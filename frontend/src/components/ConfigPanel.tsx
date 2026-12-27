@@ -69,6 +69,7 @@ export function ConfigPanel({
       atr_tp_mult: Number(draft.atr_tp_mult),
       use_ema200_filter: draft.use_ema200_filter,
       cooldown_candles: Number(draft.cooldown_candles),
+      use_exchange_oco: draft.use_exchange_oco,
       max_session_loss_pct: Number(draft.max_session_loss_pct),
       fee_pct: Number(draft.fee_pct),
       session_duration_minutes: Number(draft.session_duration_minutes),
@@ -332,75 +333,74 @@ export function ConfigPanel({
           )}
         </div>
 
-        <div className="config-section">
-          <h2 className="section-title">
-            <Flame size={14} />
-            Apalancamiento (Margen Aislado)
-          </h2>
+        {draft.mode === 'paper' && (
+          <div className="config-section">
+            <h2 className="section-title">
+              <Flame size={14} />
+              Apalancamiento (Margen Aislado)
+            </h2>
 
-          <div className="lev-preset-row" role="group" aria-label="Apalancamiento rápido">
-            {LEVERAGE_PRESETS.map((lev) => (
-              <button
-                key={lev}
-                type="button"
-                className={`preset-btn mono ${draft.leverage === lev ? 'active' : ''}`}
-                disabled={draft.mode !== 'paper' && lev > 1}
-                onClick={() => updateField('leverage', lev)}
-              >
-                {lev}x
-              </button>
-            ))}
-          </div>
-
-          <div className="field">
-            <label htmlFor="lev-slider" style={{ display: 'flex', justifyContent: 'space-between' }}>
-              <span>Multiplicador</span>
-              <strong className="mono" style={{ color: draft.leverage >= 10 ? '#fb7185' : draft.leverage > 1 ? '#fbbf24' : 'var(--text-primary)' }}>
-                {draft.leverage}x {draft.leverage === 1 ? '(Spot)' : '(Aislado)'}
-              </strong>
-            </label>
-            <input
-              id="lev-slider"
-              type="range"
-              min={1}
-              max={20}
-              step={1}
-              disabled={draft.mode !== 'paper'}
-              value={draft.leverage}
-              onChange={(e) => updateField('leverage', Number(e.target.value))}
-            />
-          </div>
-
-          <div className={`lev-summary mono ${draft.leverage >= 10 ? 'lev-high' : ''}`}>
-            <div>
-              Exposición por trade:{' '}
-              <strong>${(Number(draft.trade_amount_usdt) * Number(draft.leverage)).toLocaleString('en-US', { maximumFractionDigits: 0 })} USDT</strong>
+            <div className="lev-preset-row" role="group" aria-label="Apalancamiento rápido">
+              {LEVERAGE_PRESETS.map((lev) => (
+                <button
+                  key={lev}
+                  type="button"
+                  className={`preset-btn mono ${draft.leverage === lev ? 'active' : ''}`}
+                  onClick={() => updateField('leverage', lev)}
+                >
+                  {lev}x
+                </button>
+              ))}
             </div>
-            {draft.leverage > 1 ? (
-              <div>
-                Liquidación aprox.:{' '}
-                <strong>~{Math.max(0.5, 100 / draft.leverage - 0.5).toFixed(1)}%</strong> contra entrada
-              </div>
-            ) : (
-              <div>Sin riesgo de liquidación (1x Spot)</div>
-            )}
-            {draft.leverage > 1 && !draft.use_atr_sl_tp && draft.stop_loss_pct >= 100 / draft.leverage - 0.5 && (
-              <div className="text-bear" style={{ marginTop: 4 }}>
-                ⚠ Tu Stop Loss ({draft.stop_loss_pct}%) es mayor que la distancia a liquidación: bajalo para proteger el margen.
-              </div>
-            )}
-          </div>
 
-          <label className="checkbox-row">
-            <input
-              type="checkbox"
-              disabled={draft.mode !== 'paper'}
-              checked={draft.allow_short}
-              onChange={(e) => updateField('allow_short', e.target.checked)}
-            />
-            <span>Permitir posiciones SHORT en señales de venta</span>
-          </label>
-        </div>
+            <div className="field">
+              <label htmlFor="lev-slider" style={{ display: 'flex', justifyContent: 'space-between' }}>
+                <span>Multiplicador</span>
+                <strong className="mono" style={{ color: draft.leverage >= 10 ? '#fb7185' : draft.leverage > 1 ? '#fbbf24' : 'var(--text-primary)' }}>
+                  {draft.leverage}x {draft.leverage === 1 ? '(Spot)' : '(Aislado)'}
+                </strong>
+              </label>
+              <input
+                id="lev-slider"
+                type="range"
+                min={1}
+                max={20}
+                step={1}
+                value={draft.leverage}
+                onChange={(e) => updateField('leverage', Number(e.target.value))}
+              />
+            </div>
+
+            <div className={`lev-summary mono ${draft.leverage >= 10 ? 'lev-high' : ''}`}>
+              <div>
+                Exposición por trade:{' '}
+                <strong>${(Number(draft.trade_amount_usdt) * Number(draft.leverage)).toLocaleString('en-US', { maximumFractionDigits: 0 })} USDT</strong>
+              </div>
+              {draft.leverage > 1 ? (
+                <div>
+                  Liquidación aprox.:{' '}
+                  <strong>~{Math.max(0.5, 100 / draft.leverage - 0.5).toFixed(1)}%</strong> contra entrada
+                </div>
+              ) : (
+                <div>Sin riesgo de liquidación (1x Spot)</div>
+              )}
+              {draft.leverage > 1 && !draft.use_atr_sl_tp && draft.stop_loss_pct >= 100 / draft.leverage - 0.5 && (
+                <div className="text-bear" style={{ marginTop: 4 }}>
+                  ⚠ Tu Stop Loss ({draft.stop_loss_pct}%) es mayor que la distancia a liquidación: bajalo para proteger el margen.
+                </div>
+              )}
+            </div>
+
+            <label className="checkbox-row">
+              <input
+                type="checkbox"
+                checked={draft.allow_short}
+                onChange={(e) => updateField('allow_short', e.target.checked)}
+              />
+              <span>Permitir posiciones SHORT en señales de venta</span>
+            </label>
+          </div>
+        )}
 
         <div className="config-section">
           <h2 className="section-title">
@@ -410,7 +410,9 @@ export function ConfigPanel({
 
           <div className="field-grid">
             <div className="field">
-              <label htmlFor="trade-amt">Margen por Trade (USDT)</label>
+              <label htmlFor="trade-amt">
+                {draft.mode === 'paper' ? 'Margen por Trade (USDT)' : 'Monto por Trade (USDT)'}
+              </label>
               <input
                 id="trade-amt"
                 type="number"
@@ -544,6 +546,17 @@ export function ConfigPanel({
             />
             <span>Filtro tendencia macro (EMA 200)</span>
           </label>
+
+          {draft.mode !== 'paper' && (
+            <label className="checkbox-row">
+              <input
+                type="checkbox"
+                checked={draft.use_exchange_oco}
+                onChange={(e) => updateField('use_exchange_oco', e.target.checked)}
+              />
+              <span>Proteger SL/TP en servidor de Binance (OCO)</span>
+            </label>
+          )}
 
           <div className="field">
             <label htmlFor="max-loss">Límite pérdida de sesión (%)</label>

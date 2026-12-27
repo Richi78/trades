@@ -48,6 +48,7 @@ class BotConfig(Base):
     atr_tp_mult: Mapped[float] = mapped_column(Float, default=3.0)
     use_ema200_filter: Mapped[bool] = mapped_column(Boolean, default=False)
     cooldown_candles: Mapped[int] = mapped_column(Integer, default=0)
+    use_exchange_oco: Mapped[bool] = mapped_column(Boolean, default=True)
     max_session_loss_pct: Mapped[float] = mapped_column(Float, default=5.0)
     fee_pct: Mapped[float] = mapped_column(Float, default=0.1)
 
@@ -77,6 +78,7 @@ class Trade(Base):
     stop_loss: Mapped[float | None] = mapped_column(Float, nullable=True)
     take_profit: Mapped[float | None] = mapped_column(Float, nullable=True)
     liquidation_price: Mapped[float | None] = mapped_column(Float, nullable=True)
+    exchange_oco_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
 
     fees_usdt: Mapped[float] = mapped_column(Float, default=0.0)
     pnl_usdt: Mapped[float] = mapped_column(Float, default=0.0)

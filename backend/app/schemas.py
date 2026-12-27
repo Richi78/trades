@@ -49,6 +49,7 @@ class BotConfigSchema(BaseModel):
     atr_tp_mult: float = Field(default=3.0, ge=0.5, le=15.0)
     use_ema200_filter: bool = False
     cooldown_candles: int = Field(default=0, ge=0, le=20)
+    use_exchange_oco: bool = True
     max_session_loss_pct: float = Field(default=5.0, ge=0.5, le=50.0)
     fee_pct: float = Field(default=0.1, ge=0.0, le=2.0)
 
@@ -88,6 +89,7 @@ class BotConfigUpdate(BaseModel):
     atr_tp_mult: float | None = Field(default=None, ge=0.5, le=15.0)
     use_ema200_filter: bool | None = None
     cooldown_candles: int | None = Field(default=None, ge=0, le=20)
+    use_exchange_oco: bool | None = None
     max_session_loss_pct: float | None = Field(default=None, ge=0.5, le=50.0)
     fee_pct: float | None = Field(default=None, ge=0.0, le=2.0)
 
@@ -113,6 +115,7 @@ class TradeSchema(BaseModel):
     stop_loss: float | None = None
     take_profit: float | None = None
     liquidation_price: float | None = None
+    exchange_oco_id: int | None = None
     fees_usdt: float
     pnl_usdt: float
     pnl_pct: float

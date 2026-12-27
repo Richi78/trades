@@ -281,7 +281,10 @@ export function CandlestickChart({
             position: isShort ? 'aboveBar' : 'belowBar',
             color: isShort ? '#fb923c' : '#10b981',
             shape: isShort ? 'arrowDown' : 'arrowUp',
-            text: `${t.side} ${t.leverage}x $${t.entry_price.toFixed(2)}`,
+            text:
+              state.config.mode === 'paper'
+                ? `${t.side} ${t.leverage}x $${t.entry_price.toFixed(2)}`
+                : `BUY $${t.entry_price.toFixed(2)}`,
           });
         }
         if (t.closed_at && t.exit_price !== null) {
@@ -316,7 +319,7 @@ export function CandlestickChart({
           lineWidth: 1,
           lineStyle: LineStyle.Solid,
           axisLabelVisible: true,
-          title: `${pos.side} ${pos.leverage}x`,
+          title: state.config.mode === 'paper' ? `${pos.side} ${pos.leverage}x` : 'ENTRADA',
         })
       );
       if (pos.stop_loss) {
@@ -447,10 +450,14 @@ export function CandlestickChart({
             className="btn btn-sm btn-bull"
             disabled={busy || state.open_position !== null}
             onClick={onManualBuy}
-            title={`Abrir LONG ${state.config.leverage}x manual`}
+            title={
+              state.config.mode === 'paper'
+                ? `Abrir LONG ${state.config.leverage}x manual`
+                : 'Comprar a precio de mercado (Spot)'
+            }
           >
             <ArrowUpRight size={14} />
-            Long {state.config.leverage}x
+            {state.config.mode === 'paper' ? `Long ${state.config.leverage}x` : 'Comprar (Spot)'}
           </button>
           {state.config.mode === 'paper' && (
             <button

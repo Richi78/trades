@@ -118,8 +118,14 @@ export function BacktestPanel({
         <div style={{ fontSize: '0.84rem', color: 'var(--text-secondary)' }}>
           Simulá <strong style={{ color: 'var(--text-primary)' }}>{STRATEGY_LABELS[config.strategy] ?? config.strategy}</strong> en{' '}
           <strong className="mono" style={{ color: 'var(--text-primary)' }}>{config.symbol}</strong> ({config.timeframe} ·{' '}
-          <strong className="mono" style={{ color: config.leverage > 1 ? '#fbbf24' : 'var(--text-primary)' }}>{config.leverage}x</strong>{' '}
-          {config.allow_short ? 'Long/Short' : 'Long'}
+          {config.mode === 'paper' ? (
+            <>
+              <strong className="mono" style={{ color: config.leverage > 1 ? '#fbbf24' : 'var(--text-primary)' }}>{config.leverage}x</strong>{' '}
+              {config.allow_short ? 'Long/Short' : 'Long'}
+            </>
+          ) : (
+            <strong style={{ color: 'var(--text-primary)' }}>Spot</strong>
+          )}
           {config.use_atr_sl_tp ? ` · ATR ${config.atr_sl_mult}x/${config.atr_tp_mult}x` : ''}
           {config.use_ema200_filter ? ' · EMA200' : ''}
           {config.cooldown_candles > 0 ? ` · CD ${config.cooldown_candles}v` : ''}) con caché SQLite, comisiones y slippage.

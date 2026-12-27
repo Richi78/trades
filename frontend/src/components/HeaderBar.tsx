@@ -162,18 +162,20 @@ export function HeaderBar({
           {state.config.mode === 'testnet' ? 'BINANCE DEMO' : state.config.mode.toUpperCase()}
         </span>
 
-        <span
-          className={`badge mono ${
-            state.config.leverage >= 10
-              ? 'badge-bear'
-              : state.config.leverage > 1
-                ? 'badge-warn'
-                : 'badge-neutral'
-          }`}
-          title="Apalancamiento activo en margen aislado"
-        >
-          {state.config.leverage}x {state.config.leverage > 1 ? 'AISLADO' : 'SPOT'}
-        </span>
+        {state.config.mode === 'paper' && (
+          <span
+            className={`badge mono ${
+              state.config.leverage >= 10
+                ? 'badge-bear'
+                : state.config.leverage > 1
+                  ? 'badge-warn'
+                  : 'badge-neutral'
+            }`}
+            title="Apalancamiento activo en margen aislado"
+          >
+            {state.config.leverage}x {state.config.leverage > 1 ? 'AISLADO' : 'SPOT'}
+          </span>
+        )}
 
         <span className="badge badge-neutral mono" title="Temporizador de sesión (1-4h)">
           <Clock size={13} />

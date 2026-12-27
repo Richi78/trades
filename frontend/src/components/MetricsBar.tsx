@@ -53,7 +53,7 @@ export function MetricsBar({ state, busy, onQuickClosePosition }: MetricsBarProp
           <span>Posición Abierta</span>
           {pos ? (
             <span className={`badge mono ${pos.side === 'SHORT' ? 'badge-bear' : 'badge-bull'}`} style={{ padding: '1px 7px', fontSize: '0.68rem' }}>
-              {pos.side} {pos.leverage}x
+              {state.config.mode === 'paper' ? `${pos.side} ${pos.leverage}x` : 'SPOT'}
             </span>
           ) : (
             <Target size={14} />
@@ -74,9 +74,16 @@ export function MetricsBar({ state, busy, onQuickClosePosition }: MetricsBarProp
                 Cerrar
               </button>
             </div>
-            <div className="metric-sub mono">
-              {pos.symbol} @ ${pos.entry_price.toFixed(2)}
-              {pos.liquidation_price ? ` · Liq $${pos.liquidation_price.toFixed(2)}` : ''}
+            <div className="metric-sub mono" style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+              <span>
+                {pos.symbol} @ ${pos.entry_price.toFixed(2)}
+                {pos.liquidation_price ? ` · Liq $${pos.liquidation_price.toFixed(2)}` : ''}
+              </span>
+              {pos.exchange_oco_id && (
+                <span className="badge badge-bull mono" style={{ padding: '1px 6px', fontSize: '0.67rem' }} title="Stop Loss y Take Profit colocados en el servidor de Binance">
+                  OCO #{pos.exchange_oco_id}
+                </span>
+              )}
             </div>
           </>
         ) : (
@@ -85,7 +92,9 @@ export function MetricsBar({ state, busy, onQuickClosePosition }: MetricsBarProp
               Sin posición
             </div>
             <div className="metric-sub">
-              Apalancamiento {state.config.leverage}x · {state.config.allow_short ? 'Long / Short' : 'Solo Long'}
+              {state.config.mode === 'paper'
+                ? `Apalancamiento ${state.config.leverage}x · ${state.config.allow_short ? 'Long / Short' : 'Solo Long'}`
+                : 'Spot · Esperando señal de entrada'}
             </div>
           </>
         )}

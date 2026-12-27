@@ -149,7 +149,7 @@ class MarketDataClient:
         self._sim = SimulatedFeed()
         self._active_base: str = BINANCE_PUBLIC_BASES[0]
         self._cache_lock = threading.Lock()
-        self._lot_info_cache: dict[tuple[str, str], tuple[float, float]] = {}
+        self._symbol_filters_cache: dict[tuple[str, str], tuple[float, float, float]] = {}
         self._time_offset_ms: dict[str, int] = {}
 
     async def close(self) -> None:
@@ -417,38 +417,49 @@ class MarketDataClient:
             resp = await self._client.request(method, url, headers=headers)
         return resp
 
-    async def _format_sell_quantity(self, base_url: str, binance_sym: str, quantity: float) -> str:
+    async def _get_symbol_filters(self, base_url: str, binance_sym: str) -> tuple[float, float, float] | None:
+        """Returns cached (step_size, min_qty, tick_size) from Binance exchangeInfo."""
         key = (base_url, binance_sym)
-        lot_info = self._lot_info_cache.get(key)
-        if lot_info is None:
-            try:
-                resp = await self._client.get(
-                    f"{base_url}/api/v3/exchangeInfo",
-                    params={"symbol": binance_sym},
-                )
-                if resp.status_code == 200:
-                    symbols = resp.json().get("symbols", [])
-                    if symbols:
-                        step_size = 0.0
-                        min_qty = 0.0
-                        for f in symbols[0].get("filters", []):
-                            ftype = f.get("filterType")
-                            if ftype in ("LOT_SIZE", "MARKET_LOT_SIZE"):
-                                parsed_step = float(f.get("stepSize", 0))
-                                parsed_min = float(f.get("minQty", 0))
-                                if parsed_step > step_size:
-                                    step_size = parsed_step
-                                if parsed_min > min_qty:
-                                    min_qty = parsed_min
-                        if step_size > 0:
-                            lot_info = (step_size, min_qty)
-                            self._lot_info_cache[key] = lot_info
-            except Exception:
-                lot_info = None
+        cached = self._symbol_filters_cache.get(key)
+        if cached is not None:
+            return cached
+        try:
+            resp = await self._client.get(
+                f"{base_url}/api/v3/exchangeInfo",
+                params={"symbol": binance_sym},
+            )
+            if resp.status_code == 200:
+                symbols = resp.json().get("symbols", [])
+                if symbols:
+                    step_size = 0.0
+                    min_qty = 0.0
+                    tick_size = 0.0
+                    for f in symbols[0].get("filters", []):
+                        ftype = f.get("filterType")
+                        if ftype in ("LOT_SIZE", "MARKET_LOT_SIZE"):
+                            parsed_step = float(f.get("stepSize", 0))
+                            parsed_min = float(f.get("minQty", 0))
+                            if parsed_step > step_size:
+                                step_size = parsed_step
+                            if parsed_min > min_qty:
+                                min_qty = parsed_min
+                        elif ftype == "PRICE_FILTER":
+                            parsed_tick = float(f.get("tickSize", 0))
+                            if parsed_tick > 0:
+                                tick_size = parsed_tick
+                    if step_size > 0 or tick_size > 0:
+                        info = (step_size, min_qty, tick_size)
+                        self._symbol_filters_cache[key] = info
+                        return info
+        except Exception:
+            pass
+        return None
 
-        if lot_info and lot_info[0] > 0:
-            step_dec = Decimal(str(lot_info[0]))
-            min_qty_dec = Decimal(str(lot_info[1])) if lot_info[1] > 0 else Decimal("0")
+    async def _format_sell_quantity(self, base_url: str, binance_sym: str, quantity: float) -> str:
+        filters = await self._get_symbol_filters(base_url, binance_sym)
+        if filters and filters[0] > 0:
+            step_dec = Decimal(str(filters[0]))
+            min_qty_dec = Decimal(str(filters[1])) if filters[1] > 0 else Decimal("0")
             qty_dec = Decimal(str(max(0.0, quantity)))
             truncated = (qty_dec // step_dec) * step_dec
             precision = max(0, -step_dec.normalize().as_tuple().exponent)
@@ -459,6 +470,136 @@ class MarketDataClient:
             return f"{truncated.quantize(Decimal(10) ** -precision, rounding=ROUND_DOWN):.{precision}f}"
 
         return f"{quantity:.5f}"
+
+    async def _format_price(self, base_url: str, binance_sym: str, price: float) -> str:
+        filters = await self._get_symbol_filters(base_url, binance_sym)
+        if filters and filters[2] > 0:
+            tick_dec = Decimal(str(filters[2]))
+            price_dec = Decimal(str(max(0.0, price)))
+            truncated = (price_dec // tick_dec) * tick_dec
+            precision = max(0, -tick_dec.normalize().as_tuple().exponent)
+            return f"{truncated.quantize(Decimal(10) ** -precision, rounding=ROUND_DOWN):.{precision}f}"
+        if price >= 1000:
+            return f"{price:.2f}"
+        if price >= 1:
+            return f"{price:.4f}"
+        return f"{price:.6f}"
+
+    async def place_binance_spot_oco_sell(
+        self,
+        symbol: str,
+        quantity: float,
+        take_profit: float,
+        stop_loss: float,
+        use_testnet: bool = True,
+    ) -> dict[str, Any]:
+        """Places a native server-side Spot OCO SELL order (TP LIMIT_MAKER + SL STOP_LOSS_LIMIT)."""
+        if not self.has_api_keys():
+            raise RuntimeError("Faltan BINANCE_API_KEY y BINANCE_API_SECRET en backend/.env")
+
+        base_url = self._trade_base_url(use_testnet)
+        binance_sym = to_binance_symbol(symbol)
+        qty_str = await self._format_sell_quantity(base_url, binance_sym, quantity)
+        tp_str = await self._format_price(base_url, binance_sym, take_profit)
+        sl_stop_str = await self._format_price(base_url, binance_sym, stop_loss)
+        sl_limit_raw = stop_loss * 0.997
+        sl_limit_str = await self._format_price(base_url, binance_sym, sl_limit_raw)
+
+        if Decimal(sl_limit_str) >= Decimal(sl_stop_str):
+            filters = await self._get_symbol_filters(base_url, binance_sym)
+            tick = Decimal(str(filters[2])) if (filters and filters[2] > 0) else Decimal("0.01")
+            adjusted = max(tick, Decimal(sl_stop_str) - tick)
+            sl_limit_str = await self._format_price(base_url, binance_sym, float(adjusted))
+
+        params: dict[str, Any] = {
+            "symbol": binance_sym,
+            "side": "SELL",
+            "quantity": qty_str,
+            "aboveType": "LIMIT_MAKER",
+            "abovePrice": tp_str,
+            "belowType": "STOP_LOSS_LIMIT",
+            "belowStopPrice": sl_stop_str,
+            "belowPrice": sl_limit_str,
+            "belowTimeInForce": "GTC",
+        }
+        resp = await self._signed_request("POST", base_url, "/api/v3/orderList/oco", params)
+        if resp.status_code >= 400:
+            raise RuntimeError(f"Error OCO Binance ({resp.status_code}): {resp.text}")
+        return resp.json()
+
+    async def cancel_binance_spot_oco(
+        self,
+        symbol: str,
+        order_list_id: int,
+        use_testnet: bool = True,
+    ) -> dict[str, Any] | None:
+        if not self.has_api_keys():
+            return None
+        base_url = self._trade_base_url(use_testnet)
+        binance_sym = to_binance_symbol(symbol)
+        try:
+            resp = await self._signed_request(
+                "DELETE",
+                base_url,
+                "/api/v3/orderList",
+                {"symbol": binance_sym, "orderListId": int(order_list_id)},
+            )
+            if resp.status_code == 200:
+                return resp.json()
+            return None
+        except Exception:
+            return None
+
+    async def get_binance_spot_oco_status(
+        self,
+        order_list_id: int,
+        use_testnet: bool = True,
+    ) -> dict[str, Any] | None:
+        if not self.has_api_keys():
+            return None
+        base_url = self._trade_base_url(use_testnet)
+        try:
+            resp = await self._signed_request(
+                "GET",
+                base_url,
+                "/api/v3/orderList",
+                {"orderListId": int(order_list_id)},
+            )
+            if resp.status_code != 200:
+                return None
+            data = resp.json()
+            list_status = str(data.get("listOrderStatus", ""))
+            if list_status != "ALL_DONE":
+                return {"done": False, "filled": False}
+
+            symbol = str(data.get("symbol", ""))
+            for child in data.get("orders", []):
+                oid = child.get("orderId")
+                if not oid or not symbol:
+                    continue
+                ord_resp = await self._signed_request(
+                    "GET",
+                    base_url,
+                    "/api/v3/order",
+                    {"symbol": symbol, "orderId": int(oid)},
+                )
+                if ord_resp.status_code == 200:
+                    ord_data = ord_resp.json()
+                    if str(ord_data.get("status", "")) == "FILLED":
+                        exec_qty = float(ord_data.get("executedQty", 0.0))
+                        quote_qty = float(ord_data.get("cummulativeQuoteQty", 0.0))
+                        fill_price = (quote_qty / exec_qty) if exec_qty > 0 else float(ord_data.get("price", 0.0))
+                        return {
+                            "done": True,
+                            "filled": True,
+                            "leg_type": str(ord_data.get("type", "")),
+                            "fill_price": fill_price,
+                            "executed_qty": exec_qty,
+                            "order_id": int(oid),
+                        }
+            return {"done": True, "filled": False}
+        except Exception:
+            return None
 
     async def place_binance_spot_market_order(
         self,

@@ -48,6 +48,7 @@ export interface BotConfig {
   atr_tp_mult: number;
   use_ema200_filter: boolean;
   cooldown_candles: number;
+  use_exchange_oco: boolean;
   max_session_loss_pct: number;
   fee_pct: number;
   session_duration_minutes: number;
@@ -70,6 +71,7 @@ export interface Trade {
   stop_loss: number | null;
   take_profit: number | null;
   liquidation_price: number | null;
+  exchange_oco_id: number | null;
   fees_usdt: number;
   pnl_usdt: number;
   pnl_pct: number;
